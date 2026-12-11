@@ -1,0 +1,59 @@
+# ============================================================================
+# ModelFlow provider + routing configuration
+# Apply changes with:   python -m scripts.sync_config
+#
+# PRICES are USD per 1 MILLION tokens. Copy them from the provider's OFFICIAL
+# pricing page (not blogs - they disagree) and write the date you checked.
+# The sync script refuses to enable a model that has no price.
+# ============================================================================
+
+providers:
+  - name: fake                       # SIMULATED provider for outage tests
+    base_url: http://localhost:9000
+    enabled: true
+    models:
+      - name: fake-primary
+        provider_model: fake-model-a
+        timeout_ms: 5000
+        price: {input: 1.00, output: 2.00}      # SIMULATED price
+      - name: fake-secondary
+        provider_model: fake-model-b
+        timeout_ms: 5000
+        price: {input: 0.50, output: 1.00}      # SIMULATED price
+
+  - name: ollama                     # free, runs on your own laptop
+    base_url: http://localhost:11434
+    enabled: false                   # set to true after installing Ollama
+    models:
+      - name: ollama-local
+        provider_model: llama3.2:1b  # must match a model you pulled with "ollama pull"
+        timeout_ms: 120000           # first call loads the model into RAM - slow
+        price: {input: 0, output: 0}
+
+  - name: openai
+    base_url: https://api.openai.com/v1
+    enabled: false                   # set to true after: python -m scripts.set_provider_key openai
+    models:
+      - name: openai-small
+        provider_model: PUT-MODEL-ID-HERE   # exact model ID from platform.openai.com
+        timeout_ms: 60000
+        price: {input: null, output: null}  # from openai.com/api/pricing  (checked: YYYY-MM-DD)
+
+  - name: anthropic
+    base_url: https://api.anthropic.com
+    enabled: false                   # set to true after: python -m scripts.set_provider_key anthropic
+    models:
+      - name: anthropic-small
+        provider_model: PUT-MODEL-ID-HERE   # exact model ID from the Claude API docs
+        timeout_ms: 60000
+        price: {input: null, output: null}  # from the official Claude pricing page (checked: YYYY-MM-DD)
+
+# Aliases clients send as "model". Targets are tried in this order (fallback comes in Phase 8).
+# Targets whose provider is disabled are skipped automatically.
+routing_policies:
+  - alias: default
+    max_attempts: 3
+    targets: [fake-primary, fake-secondary]
+  - alias: smart
+    max_attempts: 3
+    targets: [anthropic-small, openai-small, ollama-local, fake-primary]

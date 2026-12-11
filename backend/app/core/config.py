@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     database_url: str
     redis_url: str
+    master_encryption_key: str  # encrypts provider API keys stored in the database
 
 
 @lru_cache
