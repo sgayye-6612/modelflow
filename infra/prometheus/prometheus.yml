@@ -1,0 +1,11 @@
+# Prometheus pulls ("scrapes") metrics from the gateway every 5 seconds.
+global:
+  scrape_interval: 5s
+
+scrape_configs:
+  - job_name: modelflow-gateway
+    metrics_path: /metrics/
+    static_configs:
+      # The gateway runs on your Windows machine (not in Docker).
+      # host.docker.internal = "the computer Docker is running on".
+      - targets: ["host.docker.internal:8000"]

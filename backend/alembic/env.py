@@ -10,11 +10,12 @@ from alembic import context
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
 config = context.config
+
 from app.core.config import get_settings
 from app.db.models import Base  # importing models registers all tables
 
-# Read the DB URL from .env instead of hardcoding it in alembic.ini
-config.set_main_option("sqlalchemy.url", get_settings().database_url)
+# Read the DB URL from .env / environment instead of hardcoding it in alembic.ini
+config.set_main_option("sqlalchemy.url", get_settings().database_url.replace("%", "%%"))
 
 # Interpret the config file for Python logging.
 # This line sets up loggers basically.

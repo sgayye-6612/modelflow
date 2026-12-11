@@ -2,7 +2,9 @@
 The common interface every AI provider adapter must follow,
 plus our own error types so the rest of the gateway never sees raw provider errors.
 """
+import json
 from abc import ABC, abstractmethod
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
 
 import httpx
@@ -24,10 +26,21 @@ class NormalizedResponse:
     finish_reason: str | None
 
 
+@dataclass
+class StreamChunk:
+    """One piece of a streamed answer. The usage numbers arrive on the LAST chunk (if the provider sends them)."""
+
+    text: str = ""
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    finish_reason: str | None = None
+
+
 # ---------- Error types ----------
 class ProviderError(Exception):
     error_class = "provider_error"
     fallback_ok = True  # may we try ANOTHER provider?
+    counts_for_breaker = True  # is this the provider's fault? (counts toward opening its circuit)
     request_sent = True  # did the request (possibly) reach the provider? -> possible charge
 
     def __init__(self, message: str, upstream_status: int | None = None):
@@ -59,6 +72,7 @@ class ProviderAuthError(ProviderError):
 class ProviderBadRequest(ProviderError):
     error_class = "bad_request"
     fallback_ok = False  # the request itself is invalid; another provider would fail too
+    counts_for_breaker = False  # not the provider's fault
 
 
 def raise_for_status(resp: httpx.Response) -> None:
@@ -99,7 +113,43 @@ async def post_json(
         raise ProviderServerError("Provider returned invalid JSON", resp.status_code) from exc
 
 
-# ---------- The interface ----------
+async def stream_lines(
+    client: httpx.AsyncClient, url: str, payload: dict, headers: dict, timeout_s: float
+) -> AsyncIterator[str]:
+    """POST and yield the response line by line (for SSE / NDJSON streams).
+    Errors BEFORE the first line are normal ProviderErrors -> the gateway can still fall back.
+    The read timeout applies to the gap between chunks, so a stream that stalls is cut off."""
+    try:
+        async with client.stream(
+            "POST", url, json=payload, headers=headers, timeout=httpx.Timeout(timeout_s, connect=3.0)
+        ) as resp:
+            if resp.status_code >= 400:
+                await resp.aread()
+                raise_for_status(resp)
+            async for line in resp.aiter_lines():
+                if line:
+                    yield line
+    except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+        raise ProviderConnectError(type(exc).__name__) from exc
+    except httpx.TimeoutException as exc:
+        raise ProviderTimeout(type(exc).__name__) from exc
+    except httpx.HTTPError as exc:
+        raise ProviderServerError(type(exc).__name__) from exc
+
+
+def parse_sse_data(line: str) -> dict | None:
+    """'data: {...}' -> dict.  Returns None for comments, 'event:' lines and the final [DONE]."""
+    if not line.startswith("data:"):
+        return None
+    data = line[5:].strip()
+    if not data or data == "[DONE]":
+        return None
+    try:
+        return json.loads(data)
+    except ValueError as exc:
+        raise ProviderServerError("Invalid JSON in stream") from exc
+
+
 # ---------- The interface ----------
 class ProviderAdapter(ABC):
     requires_api_key = False  # OpenAI / Anthropic set this to True
@@ -117,3 +167,14 @@ class ProviderAdapter(ABC):
         api_key: str | None,
         timeout_s: float,
     ) -> NormalizedResponse: ...
+
+    @abstractmethod
+    def stream(
+        self,
+        request: NormalizedRequest,
+        *,
+        base_url: str,
+        provider_model: str,
+        api_key: str | None,
+        timeout_s: float,
+    ) -> AsyncIterator[StreamChunk]: ...

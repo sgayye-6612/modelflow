@@ -1,6 +1,7 @@
 # ============================================================================
 # ModelFlow provider + routing configuration
 # Apply changes with:   python -m scripts.sync_config
+# ${VAR:-default} values are read from environment variables (used for cloud URLs).
 #
 # PRICES are USD per 1 MILLION tokens. Copy them from the provider's OFFICIAL
 # pricing page (not blogs - they disagree) and write the date you checked.
@@ -9,7 +10,7 @@
 
 providers:
   - name: fake                       # SIMULATED provider for outage tests
-    base_url: http://localhost:9000
+    base_url: ${FAKE_PROVIDER_URL:-http://localhost:9000}
     enabled: true
     models:
       - name: fake-primary
@@ -22,7 +23,7 @@ providers:
         price: {input: 0.50, output: 1.00}      # SIMULATED price
 
   - name: ollama                     # free, runs on your own laptop
-    base_url: http://localhost:11434
+    base_url: ${OLLAMA_URL:-http://localhost:11434}
     enabled: false                   # set to true after installing Ollama
     models:
       - name: ollama-local

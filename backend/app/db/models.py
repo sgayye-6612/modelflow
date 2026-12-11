@@ -196,3 +196,28 @@ class RequestAttempt(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
     request_log: Mapped[RequestLog] = relationship(back_populates="attempts")
+
+
+# ---------------- Admin dashboard users + audit trail ----------------
+class AdminUser(TimestampMixin, Base):
+    __tablename__ = "admin_users"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    email: Mapped[str] = mapped_column(String(255), unique=True)
+    password_hash: Mapped[str] = mapped_column(String(100))  # bcrypt, never the password
+    role: Mapped[str] = mapped_column(String(20), default="admin")
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class AuditLog(TimestampMixin, Base):
+    """Who changed what in the admin dashboard (never contains secrets)."""
+
+    __tablename__ = "audit_logs"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    admin_user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("admin_users.id"), index=True)
+    action: Mapped[str] = mapped_column(String(50))  # e.g. team.create, key.revoke
+    entity: Mapped[str] = mapped_column(String(50))
+    entity_id: Mapped[str | None] = mapped_column(String(64))
+    details: Mapped[str | None] = mapped_column(Text)  # short human-readable summary

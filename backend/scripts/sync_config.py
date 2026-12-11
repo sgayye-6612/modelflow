@@ -6,6 +6,8 @@ Safe to run again and again (idempotent).
 When a price changes, the old price row is closed and a new one is added (price history).
 """
 import asyncio
+import os
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -24,12 +26,20 @@ from app.db.session import SessionLocal, engine
 CONFIG_PATH = Path(__file__).resolve().parents[1] / "config" / "providers.yaml"
 
 
+_ENV_PATTERN = re.compile(r"\$\{([A-Z0-9_]+)(?::-([^}]*))?\}")
+
+
+def expand_env(text: str) -> str:
+    """Replace ${VAR} / ${VAR:-default} in the YAML with environment variables (e.g. URLs per environment)."""
+    return _ENV_PATTERN.sub(lambda m: os.environ.get(m.group(1), m.group(2) or ""), text)
+
+
 def usd_to_micros(value: float) -> int:
     return round(float(value) * 1_000_000)
 
 
 async def sync() -> None:
-    config = yaml.safe_load(CONFIG_PATH.read_text(encoding="utf-8"))
+    config = yaml.safe_load(expand_env(CONFIG_PATH.read_text(encoding="utf-8")))
     now = datetime.now(timezone.utc)
     active_deployments: dict[str, ModelDeployment] = {}
 

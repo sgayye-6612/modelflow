@@ -6,17 +6,18 @@ Run:  uvicorn server:app --port 9000      (from the fake-provider folder)
 Control a model's behaviour at http://localhost:9000/docs -> POST /control/{model}
 """
 import asyncio
+import json
 import time
 import uuid
 from typing import Literal
 
 from fastapi import FastAPI
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
 app = FastAPI(title="Fake AI Provider (SIMULATED)")
 
-Mode = Literal["ok", "slow", "hang", "error500", "error503", "error429", "error401"]
+Mode = Literal["ok", "slow", "hang", "error400", "error401", "error429", "error500", "error503", "midstream_fail"]
 
 modes: dict[str, str] = {}  # model name -> current mode (default "ok")
 call_counts: dict[str, int] = {}  # model name -> how many requests it received
@@ -61,6 +62,15 @@ async def chat(body: dict):
     messages = body.get("messages", [])
     input_tokens = sum(len(str(m.get("content", "")).split()) for m in messages)
     output_tokens = 12
+
+    if body.get("stream"):
+        return StreamingResponse(
+            _stream(model, input_tokens, fail_midway=(mode == "midstream_fail")),
+            media_type="text/event-stream",
+        )
+    if mode == "midstream_fail":
+        return JSONResponse(status_code=500, content={"error": {"message": "simulated 500"}})
+
     return {
         "id": f"fake-{uuid.uuid4().hex[:12]}",
         "object": "chat.completion",
@@ -79,3 +89,18 @@ async def chat(body: dict):
             "total_tokens": input_tokens + output_tokens,
         },
     }
+
+
+async def _stream(model: str, input_tokens: int, fail_midway: bool):
+    """OpenAI-style SSE: a few text chunks, then a usage chunk, then [DONE]."""
+    words = ["[SIMULATED]", " Hello", " from", f" {model}", " -", " streamed", " reply."]
+    for i, word in enumerate(words):
+        if fail_midway and i == 3:
+            raise RuntimeError("simulated crash in the middle of a stream")  # connection drops
+        chunk = {"choices": [{"index": 0, "delta": {"content": word}, "finish_reason": None}]}
+        yield f"data: {json.dumps(chunk)}\n\n"
+        await asyncio.sleep(0.05)
+    yield f"data: {json.dumps({'choices': [{'index': 0, 'delta': {}, 'finish_reason': 'stop'}]})}\n\n"
+    usage = {"prompt_tokens": input_tokens, "completion_tokens": 12, "total_tokens": input_tokens + 12}
+    yield f"data: {json.dumps({'choices': [], 'usage': usage})}\n\n"
+    yield "data: [DONE]\n\n"

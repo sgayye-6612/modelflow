@@ -1,0 +1,33 @@
+# Render Blueprint: New -> Blueprint -> pick this repo. Both services use the FREE plan.
+# Postgres = Neon (free), Redis = Upstash (free), dashboard = Vercel (free). See docs/DEPLOY.md.
+services:
+  - type: web
+    name: modelflow-gateway
+    runtime: docker
+    plan: free
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /healthz
+    envVars:
+      - key: DATABASE_URL          # Neon connection string (paste as-is; it's converted automatically)
+        sync: false
+      - key: REDIS_URL             # Upstash URL, starts with rediss://
+        sync: false
+      - key: MASTER_ENCRYPTION_KEY # generate locally - see docs/DEPLOY.md step 3
+        sync: false
+      - key: FAKE_PROVIDER_URL     # https://modelflow-fake-provider-XXXX.onrender.com
+        sync: false
+      - key: ADMIN_JWT_SECRET
+        generateValue: true
+      - key: METRICS_TOKEN
+        generateValue: true
+      - key: APP_ENV
+        value: production
+
+  - type: web
+    name: modelflow-fake-provider
+    runtime: docker
+    plan: free
+    rootDir: fake-provider
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /control
