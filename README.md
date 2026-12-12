@@ -1,4 +1,6 @@
 # ModelFlow - Unified LLM Gateway with Intelligent Fallback Routing
+**Live demo:** dashboard https://modelflow-nine.vercel.app · API https://modelflow-gateway.onrender.com/docs
+(free hosting - the first request after idle can take ~50 s to wake up; demo provider is SIMULATED)
 
 One OpenAI-compatible API in front of **OpenAI, Anthropic and Ollama**, with automatic fallback,
 circuit breakers, Redis rate limiting, team budgets, cost tracking, observability and an admin dashboard.
